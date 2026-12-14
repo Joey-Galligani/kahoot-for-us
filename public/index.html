@@ -31,7 +31,7 @@ main{max-width:1000px;margin:32px auto;padding:0 18px 70px}.hero{text-align:cent
 </section>
 <div id="toast" class="notice hidden" role="status"></div><div class="footer">Un jeu privé entre amis · Jouez avec bienveillance ✨</div></main>
 <script>
-let code="",player=null,isAdmin=false,prompts=[],answered=new Set(),activeQuestion=null,lastRevealed=0,pollTimer=null,selectedRevealed=new Set(),savingAnswers=false;
+let code="",player=null,isAdmin=false,prompts=[],answered=new Set(),activeQuestion=null,lastRevealed=0,pollTimer=null,selectedRevealed=new Set(),savingAnswers=false,playerQuestionSignature="";
 const $=id=>document.getElementById(id);
 async function api(url,body){const r=await fetch(url,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Une erreur est survenue.");return d}
 function toast(msg,bad=false){$("toast").textContent=msg;$("toast").className="notice"+(bad?" error":"");setTimeout(()=>$("toast").classList.add("hidden"),4000)}
@@ -43,7 +43,48 @@ function copyLink(){navigator.clipboard.writeText($("shareLink").textContent).th
 async function refresh(){try{const s=await api("/api/state/"+code);if(isAdmin){renderAdmin(s)}else{renderPlayer(s)}}catch(e){console.error(e)}}
 function renderAdmin(s){$("adminPlayers").innerHTML=s.players.map(p=>`<span class="player">${esc(p.name)}${p.is_admin?" ★":""}</span>`).join("")||"En attente des joueurs…";$("playerCount").textContent=s.players.length+" joueur(s) inscrit(s)";$("promptCount").textContent=s.prompts.length+" expériences au total";const promptSignature=JSON.stringify(s.prompts.map(p=>[p.id,p.text,p.source,p.answer_type]));if($("promptList").dataset.signature!==promptSignature){$("promptList").dataset.signature=promptSignature;$("promptList").innerHTML=s.prompts.map(p=>`<div class="qitem">${esc(p.text)} <span class="tag">${p.source==="custom"?"PERSONNALISÉE":"BANQUE"}</span><select class="prompt-format" aria-label="Format de réponse" onchange="setPromptFormat('${p.id}',this.value)"><option value="yes_no" ${p.answer_type==="yes_no"?"selected":""}>Oui / Non</option><option value="text" ${p.answer_type==="text"?"selected":""}>Texte libre</option><option value="photo" ${p.answer_type==="photo"?"selected":""}>Photo</option></select></div>`).join("")}if(s.room.status==="lobby"){$("startBtn").disabled=s.players.length<2;$("startHint").textContent="Chaque participant doit rejoindre et enregistrer son questionnaire. ("+s.players.length+" joueur(s))"}else{hide("startBtn");hide("startHint");show("adminGame");renderAdminGame(s)}if(s.room.status==="finished"){show("adminGame");$("adminQuestion").textContent="La partie est terminée !";hide("revealBtn");hide("nextBtn");renderScores(s.scores,"finalScores")}}
 function renderAdminGame(s){const q=s.questions.find(x=>x.unlocked&&!x.revealed);if(!q){const remaining=s.questions.some(x=>!x.revealed);if(remaining){$("adminQuestion").textContent="Réponse révélée !";$("adminProgress").textContent="Les participants peuvent voir la révélation. Passe à la question suivante quand tu es prêt.";hide("revealBtn");show("nextBtn");$("nextBtn").textContent="Question suivante";}else{$("adminQuestion").textContent="La partie est terminée !";hide("revealBtn");hide("nextBtn");renderScores(s.scores,"finalScores")}return}activeQuestion=q;$("adminQuestion").textContent=q.prompt;$("adminProgress").textContent="Question "+q.position+" / "+s.questions.length+" · Les joueurs font leurs pronostics sur leur téléphone.";show("revealBtn");hide("nextBtn")}
-function renderPlayer(s){if(!s.player){return}if(s.room.status==="lobby"){show("questionnaire");hide("waiting");hide("playerGame");hide("playerReveal");hide("leaderboard");renderQuestionnaire(s);return}hide("questionnaire");if(s.room.status==="finished"){hide("playerGame");hide("playerReveal");show("leaderboard");renderScores(s.scores,"scoreList");return}const q=s.question;if(!q){if(s.lastReveal){hide("waiting");hide("playerGame");show("playerReveal");if(lastRevealed!==s.lastReveal.questionId){const qid=s.lastReveal.questionId;lastRevealed=qid;$("revealMessage").innerHTML="<b>"+esc(s.lastReveal.prompt)+"</b><div class=\"muted\">Chargement de la révélation…</div>";api("/api/reveal-data/"+code+"/"+qid).then(r=>{if(lastRevealed===qid)$("revealMessage").innerHTML="<b>"+esc(r.question)+"</b>"+renderTruth(r.truth)}).catch(e=>{if(lastRevealed===qid)$("revealMessage").textContent="Impossible de charger la révélation : "+e.message})}}else{show("waiting")}return}hide("waiting");if(q.submitted){hide("playerGame");show("playerReveal");$("revealMessage").textContent="Pronostic envoyé ! Patience…";}else{hide("playerReveal");show("playerGame");activeQuestion=q;$("questionNumber").textContent="QUESTION "+q.position+" / "+q.total;$("playerPrompt").textContent=q.prompt;$("playerOptions").innerHTML=q.options.map(p=>`<label class="option"><input type="checkbox" value="${p.id}"><span>${esc(p.name)}</span></label>`).join("");$("guessStatus").textContent="";$("submitGuess").disabled=false}if(s.scores&&s.scores.length){show("leaderboard");renderScores(s.scores,"scoreList")}}
+function renderPlayer(s){
+ if(!s.player)return;
+ if(s.room.status==="lobby"){
+   show("questionnaire");hide("waiting");hide("playerGame");hide("playerReveal");hide("leaderboard");
+   renderQuestionnaire(s);return;
+ }
+ hide("questionnaire");
+ if(s.room.status==="finished"){
+   hide("playerGame");hide("playerReveal");show("leaderboard");renderScores(s.scores,"scoreList");return;
+ }
+ const q=s.question;
+ if(!q){
+   if(s.lastReveal){
+     hide("waiting");hide("playerGame");show("playerReveal");
+     if(lastRevealed!==s.lastReveal.questionId){
+       const qid=s.lastReveal.questionId;lastRevealed=qid;
+       $("revealMessage").innerHTML="<b>"+esc(s.lastReveal.prompt)+"</b><div class=\"muted\">Chargement de la révélation…</div>";
+       api("/api/reveal-data/"+code+"/"+qid).then(r=>{
+         if(lastRevealed===qid)$("revealMessage").innerHTML="<b>"+esc(r.question)+"</b>"+renderTruth(r.truth);
+       }).catch(e=>{
+         if(lastRevealed===qid)$("revealMessage").textContent="Impossible de charger la révélation : "+e.message;
+       });
+     }
+   }else show("waiting");
+   return;
+ }
+ hide("waiting");
+ if(q.submitted){
+   hide("playerGame");show("playerReveal");$("revealMessage").textContent="Pronostic envoyé ! Patience…";
+ }else{
+   hide("playerReveal");show("playerGame");activeQuestion=q;
+   $("questionNumber").textContent="QUESTION "+q.position+" / "+q.total;
+   $("playerPrompt").textContent=q.prompt;
+   const signature=JSON.stringify([q.id,q.options.map(p=>[p.id,p.name])]);
+   if(signature!==playerQuestionSignature){
+     playerQuestionSignature=signature;
+     $("playerOptions").innerHTML=q.options.map(p=>`<label class="option"><input type="checkbox" value="${p.id}"><span>${esc(p.name)}</span></label>`).join("");
+   }
+   $("guessStatus").textContent="";$("submitGuess").disabled=false;
+ }
+ if(s.scores&&s.scores.length){show("leaderboard");renderScores(s.scores,"scoreList")}
+}
 function renderQuestionnaire(s){prompts=s.prompts;const signature=JSON.stringify({prompts:prompts.map(p=>[p.id,p.text,p.source,p.answer_type]),answered:s.answered.map(a=>[a.prompt_id,a.yes,a.answer])});if(!savingAnswers&&$("experienceList").dataset.signature!==signature){$("experienceList").dataset.signature=signature;const done=new Map(s.answered.map(a=>[a.prompt_id,a]));$("experienceList").innerHTML=prompts.map(p=>{const saved=done.get(p.id),answer=saved?.answer||(p.answer_type==="yes_no"&&saved?(saved.yes?"yes":"no"):"");const title=`<div>${esc(p.text)}${p.source==="custom"?' <span class="tag">NOUVEAU</span>':""}</div>`;if(p.answer_type==="yes_no")return `<div class="qitem">${title}<label class="option"><input type="radio" name="answer-${p.id}" value="yes" ${answer==="yes"?"checked":""}><span>Oui</span></label><label class="option"><input type="radio" name="answer-${p.id}" value="no" ${answer!=="yes"?"checked":""}><span>Non</span></label></div>`;if(p.answer_type==="photo")return `<div class="qitem">${title}<input type="file" data-photo-input="${p.id}" accept="image/jpeg,image/png,image/webp" onchange="previewPhoto(this)"><input type="hidden" data-saved-photo="${p.id}" value="${esc(answer)}"><img id="photo-preview-${p.id}" class="answer-photo ${answer?"":"hidden"}" src="${esc(answer)}" alt="Aperçu de la photo"><button type="button" class="secondary" onclick="clearPhoto('${p.id}')">Retirer la photo</button><div class="muted">JPG, PNG ou WebP · photo compressée automatiquement</div></div>`;return `<div class="qitem">${title}<textarea data-text-answer="${p.id}" maxlength="1000" rows="2" placeholder="Écris ta réponse (facultatif)">${esc(answer)}</textarea></div>`}).join("")}$("formProgress").style.width=(s.answered.length/prompts.length*100)+"%";$("saveStatus").textContent=s.answered.length===prompts.length?"Questionnaire enregistré. Tu peux encore modifier tes réponses.":s.answered.length+" / "+prompts.length+" réponses enregistrées."}
 function previewPhoto(input){const file=input.files[0];if(!file)return;if(!/^image\/(?:jpeg|png|webp)$/.test(file.type)||file.size>15*1024*1024){input.value="";toast("Choisis une image JPG, PNG ou WebP de moins de 15 Mo.",true);return}const preview=$("photo-preview-"+input.dataset.photoInput);if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);preview.dataset.objectUrl=URL.createObjectURL(file);preview.src=preview.dataset.objectUrl;preview.classList.remove("hidden")}
 function clearPhoto(id){const input=document.querySelector(`[data-photo-input="${id}"]`),preview=$("photo-preview-"+id);input.value="";document.querySelector(`[data-saved-photo="${id}"]`).value="";if(preview.dataset.objectUrl)URL.revokeObjectURL(preview.dataset.objectUrl);preview.src="";preview.classList.add("hidden")}

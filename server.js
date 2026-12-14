@@ -53,30 +53,7 @@ app.use(session({
 app.use(express.static(path.join(__dirname,"public")));
 
 const library = [
-" a déjà dormi dehors"," a déjà raté un avion ou un train"," a déjà fait croire qu'il/elle était malade pour éviter quelque chose",
-" a déjà embrassé quelqu'un rencontré le soir même"," a déjà envoyé un message à la mauvaise personne",
-" a déjà eu un fou rire dans un moment inapproprié"," a déjà menti sur son âge"," a déjà été viré(e) d'un endroit",
-" a déjà fait une rencontre improbable en vacances"," a déjà oublié l'anniversaire d'un proche",
-" a déjà eu un crush sur le/la partenaire d'un(e) ami(e)"," a déjà fait du topless ou du naturisme",
-" a déjà fini une soirée sans se souvenir de la fin"," a déjà chanté au karaoké devant des inconnus",
-" a déjà eu une aventure avec un collègue"," a déjà stalké un ex sur les réseaux",
-" a déjà envoyé une photo très gênante"," a déjà fait semblant de connaître une célébrité",
-" a déjà voyagé seul(e)"," a déjà passé une nuit en garde à vue ou au commissariat",
-" a déjà cassé quelque chose chez quelqu'un sans le dire"," a déjà eu un date catastrophique",
-" a déjà fait croire qu'il/elle maîtrisait une langue étrangère"," a déjà dormi chez une personne rencontrée le soir même",
-" a déjà menti pour obtenir un numéro"," a déjà fait une déclaration d'amour"," a déjà été amoureux/se de deux personnes en même temps",
-" a déjà embrassé deux personnes dans la même soirée"," a déjà eu une relation secrète",
-" a déjà fait une grosse dépense sur un coup de tête"," a déjà perdu son téléphone en soirée",
-" a déjà fini dans une soirée sans connaître personne"," a déjà pris un bain de minuit",
-" a déjà été tatoué(e) ou percé(e) sur un coup de tête"," a déjà fait une mauvaise blague qui a mal tourné",
-" a déjà été infidèle ou complice d'une infidélité"," a déjà eu un fou rire incontrôlable en public",
-" a déjà fait du stop"," a déjà menti à ses parents sur sa destination",
-" a déjà eu une expérience paranormale"," a déjà fait une rencontre via une application",
-" a déjà été amoureux/se d'un professeur ou d'un supérieur"," a déjà eu un surnom très embarrassant",
-" a déjà chanté à tue-tête en voiture"," a déjà pleuré devant un film d'animation",
-" a déjà fait une nuit blanche pour faire la fête"," a déjà fait croire qu'il/elle était occupé(e) pour ne pas sortir",
-" a déjà eu un date avec une personne beaucoup plus âgée"," a déjà embrassé un(e) inconnu(e) en soirée",
-" a déjà fait une folie capillaire"," a déjà eu une honte monumentale en public"
+"qui est ce gosse"
 ].map(s=>s.trim());
 
 function id(){return crypto.randomBytes(12).toString("hex")}
