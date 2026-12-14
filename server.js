@@ -44,6 +44,7 @@ if(!promptColumns.includes("answer_type")) db.exec("ALTER TABLE prompts ADD COLU
 const experienceColumns = db.prepare("PRAGMA table_info(experiences)").all().map(column=>column.name);
 if(!experienceColumns.includes("answer")) db.exec("ALTER TABLE experiences ADD COLUMN answer TEXT NOT NULL DEFAULT ''");
 app.use(express.json({limit:"5mb"}));
+app.set("trust proxy",1);
 app.use(session({
   secret: process.env.SESSION_SECRET || "replace-this-session-secret",
   resave:false, saveUninitialized:false,
@@ -95,7 +96,11 @@ function roomState(code){
 app.post("/api/admin/login",(req,res)=>{
  const {password}=req.body||{};
  if(password!==ADMIN_PASSWORD) return res.status(401).json({error:"Mot de passe incorrect."});
- req.session.isAdmin=true; res.json({ok:true});
+ req.session.isAdmin=true;
+ req.session.save(err=>{
+   if(err) return res.status(500).json({error:"Impossible d'enregistrer la session administrateur."});
+   res.json({ok:true});
+ });
 });
 app.post("/api/rooms",(req,res)=>{
  if(!req.session.isAdmin) return res.status(401).json({error:"Connexion administrateur requise."});

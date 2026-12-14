@@ -19,6 +19,8 @@ Cette version utilise Node.js + SQLite pour rester simple à déployer sans cré
 5. Ajoutez un **Persistent Disk** de 1 Go monté sur `/var/data`.
 6. Déployez. Ouvrez l'URL Render.
 
+Le serveur reconnaît le proxy HTTPS de Render afin que le cookie de session administrateur soit bien transmis au navigateur.
+
 Le maître du jeu ouvre l'URL, entre le mot de passe admin et crée la partie. Il partage le lien participant/code avec les autres. **Le maître du jeu doit aussi ouvrir le lien participant dans un autre onglet/appareil et rejoindre avec son propre prénom** pour répondre au questionnaire et apparaître dans le classement.
 
 ## Fonctionnalités
