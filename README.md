@@ -27,11 +27,13 @@ Le maître du jeu ouvre l'URL, entre le mot de passe admin et crée la partie. I
 
 - Banque de 50 expériences proposée à chaque joueur.
 - Pour chaque question, l'administrateur choisit le type de réponse : oui/non, texte libre ou photo.
+- Avant le lancement, l'administrateur peut modifier ou supprimer les questions du questionnaire.
 - Les réponses restent privées jusqu'à leur révélation. Une réponse texte/photo vide signifie que le participant n'est pas concerné.
 - L'administrateur peut ajouter des expériences personnalisées avant le lancement.
 - Les questions sont créées à partir des expériences signalées par au moins une personne et auxquelles tous les joueurs ont répondu.
 - Les joueurs sélectionnent plusieurs personnes par question.
-- L'administrateur révèle chaque réponse puis passe à la suivante.
+- Après la révélation de l'administrateur, les participants concernés et les pronostics exacts/incorrects sont affichés par prénom; les textes, photos et choix des autres joueurs ne sont jamais révélés.
+- Un pronostic est exact s'il sélectionne toutes les personnes concernées et aucune autre.
 - Score par question : 1 000 points multipliés par le rapport entre les bonnes sélections et l'ensemble des personnes sélectionnées ou réellement concernées (score de Jaccard).
 - Jusqu'à 20 questions par partie.
 
@@ -43,6 +45,7 @@ Le maître du jeu ouvre l'URL, entre le mot de passe admin et crée la partie. I
 - Les questions sans réponse positive (oui, texte ou photo) ne sont pas proposées.
 - Les photos JPG, PNG et WebP sont compressées dans le navigateur (700 Ko maximum) et stockées dans la base SQLite.
 - Changer le type de réponse d'une question efface les réponses déjà reçues pour cette question; les participants doivent les enregistrer de nouveau.
+- Modifier le texte d'une question efface aussi les réponses déjà reçues à cette question.
 - Les sessions peuvent être perdues lors d'un redémarrage du service : les données de partie restent sur le disque, mais les utilisateurs peuvent devoir se reconnecter. Pour une soirée, déployez et testez avant l'arrivée des invités.
 - L'administrateur contrôle le déroulement depuis son espace. Le classement est mis à jour à chaque révélation.
 

@@ -58,6 +58,12 @@ const library = [
 
 function id(){return crypto.randomBytes(12).toString("hex")}
 function code(){return crypto.randomBytes(3).toString("hex").toUpperCase()}
+function cleanPromptText(value){
+ if(typeof value!=="string") return null;
+ const text=value.trim().replace(/\s+/g," ").slice(0,140);
+ if(text.length<5) return null;
+ return text.replace(/^(qui\s+)?(a déjà|a deja)\s+/i,"a déjà ");
+}
 function roomExists(c){return db.prepare("SELECT * FROM rooms WHERE code=?").get(c)}
 function playerFor(req){return req.session.playerId ? db.prepare("SELECT * FROM players WHERE id=?").get(req.session.playerId) : null}
 function adminOK(req){return req.session.adminRoom && req.session.adminRoom===req.body.code}
@@ -175,11 +181,38 @@ app.post("/api/prompts",(req,res)=>{
  const c=(req.body.code||"").toUpperCase();
  if(!req.session.isAdmin||req.session.adminRoom!==c) return res.status(401).json({error:"Accès administrateur requis."});
  const room=roomExists(c); if(!room||room.status!=="lobby") return res.status(409).json({error:"Impossible de modifier les questions maintenant."});
- const text=(req.body.text||"").trim().replace(/\s+/g," ").slice(0,140);
- if(text.length<5) return res.status(400).json({error:"Question trop courte."});
- const clean=text.replace(/^(qui\s+)?(a déjà|a deja)\s+/i,"a déjà ");
- const pid=id(); db.prepare("INSERT INTO prompts(id,room_code,text,source) VALUES(?,?,?,'custom')").run(pid,c,clean);
- res.json({id:pid,text:clean});
+ const text=cleanPromptText(req.body.text);
+ if(!text) return res.status(400).json({error:"Question invalide ou trop courte."});
+ const pid=id(); db.prepare("INSERT INTO prompts(id,room_code,text,source) VALUES(?,?,?,'custom')").run(pid,c,text);
+ res.json({id:pid,text});
+});
+app.post("/api/prompts/:id/edit",(req,res)=>{
+ const c=(req.body.code||"").toUpperCase();
+ if(!req.session.isAdmin||req.session.adminRoom!==c) return res.status(401).json({error:"Accès administrateur requis."});
+ const room=roomExists(c); if(!room||room.status!=="lobby") return res.status(409).json({error:"Impossible de modifier les questions maintenant."});
+ const text=cleanPromptText(req.body.text);
+ if(!text) return res.status(400).json({error:"Question invalide ou trop courte."});
+ const prompt=db.prepare("SELECT text FROM prompts WHERE id=? AND room_code=?").get(req.params.id,c);
+ if(!prompt) return res.status(404).json({error:"Question introuvable."});
+ if(prompt.text!==text){
+   db.transaction(()=>{
+     db.prepare("UPDATE prompts SET text=? WHERE id=? AND room_code=?").run(text,req.params.id,c);
+     db.prepare("DELETE FROM experiences WHERE prompt_id=?").run(req.params.id);
+   })();
+ }
+ res.json({id:req.params.id,text});
+});
+app.post("/api/prompts/:id/delete",(req,res)=>{
+ const c=(req.body.code||"").toUpperCase();
+ if(!req.session.isAdmin||req.session.adminRoom!==c) return res.status(401).json({error:"Accès administrateur requis."});
+ const room=roomExists(c); if(!room||room.status!=="lobby") return res.status(409).json({error:"Impossible de modifier les questions maintenant."});
+ const prompt=db.prepare("SELECT id FROM prompts WHERE id=? AND room_code=?").get(req.params.id,c);
+ if(!prompt) return res.status(404).json({error:"Question introuvable."});
+ db.transaction(()=>{
+   db.prepare("DELETE FROM experiences WHERE prompt_id=?").run(req.params.id);
+   db.prepare("DELETE FROM prompts WHERE id=? AND room_code=?").run(req.params.id,c);
+ })();
+ res.json({ok:true});
 });
 app.post("/api/prompts/:id/format",(req,res)=>{
  const c=(req.body.code||"").toUpperCase(),format=req.body.format;
@@ -251,10 +284,18 @@ app.get("/api/reveal-data/:code/:qid",(req,res)=>{
  if(!isAdmin&&(!player||player.room_code!==c)) return res.status(401).json({error:"Accès à la partie requis."});
  const q=db.prepare("SELECT q.*,p.text,p.answer_type FROM questions q JOIN prompts p ON p.id=q.prompt_id WHERE q.id=? AND q.room_code=? AND q.revealed=1").get(qid,c);
  if(!q) return res.status(404).json({error:"Résultat indisponible."});
- const truth=db.prepare("SELECT p.id,p.name,e.answer,prompt.answer_type FROM experiences e JOIN players p ON p.id=e.player_id JOIN prompts prompt ON prompt.id=e.prompt_id WHERE e.prompt_id=? AND e.yes=1").all(q.prompt_id);
- const result={question:q.text,answer_type:q.answer_type,truth};
- if(isAdmin) result.guesses=db.prepare("SELECT g.player_id,g.target_id,p.name AS voter,t.name AS chosen FROM guesses g JOIN players p ON p.id=g.player_id JOIN players t ON t.id=g.target_id WHERE g.question_id=?").all(qid);
- res.json(result);
+ const truth=db.prepare("SELECT p.id,p.name FROM experiences e JOIN players p ON p.id=e.player_id WHERE e.prompt_id=? AND e.yes=1").all(q.prompt_id);
+ const players=db.prepare("SELECT id,name FROM players WHERE room_code=? ORDER BY name").all(c);
+ const getPicks=db.prepare("SELECT target_id FROM guesses WHERE player_id=? AND question_id=?");
+ const truthIds=new Set(truth.map(person=>person.id));
+ const outcomes={correct:[],incorrect:[],pending:[]};
+ for(const person of players){
+   const picks=getPicks.all(person.id,qid).map(guess=>guess.target_id);
+   if(!picks.length){outcomes.pending.push(person.name);continue;}
+   const exact=picks.length===truthIds.size&&picks.every(targetId=>truthIds.has(targetId));
+   outcomes[exact?"correct":"incorrect"].push(person.name);
+ }
+ res.json({question:q.text,truth,outcomes});
 });
 app.get("/health",(req,res)=>res.json({ok:true}));
 app.listen(PORT,()=>console.log("Kahoot server listening on "+PORT));
