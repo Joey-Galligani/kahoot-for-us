@@ -31,11 +31,11 @@ Le maître du jeu ouvre l'URL, entre le mot de passe admin et crée la partie. I
 - Pendant le questionnaire, chaque joueur ne voit que ses propres réponses. Une réponse texte/photo vide signifie qu'il n'est pas concerné.
 - L'administrateur peut ajouter des expériences personnalisées avant le lancement.
 - Les questions sont créées à partir des expériences signalées par au moins une personne et auxquelles tous les joueurs ont répondu.
-- Pour chaque question, une réponse et son auteur sont tirés au sort. La réponse (oui/non, texte ou photo) est affichée aux joueurs; l'auteur reste caché jusqu'à la révélation.
-- Les joueurs choisissent une seule personne par question.
-- Après la révélation de l'administrateur, l'auteur tiré au sort et les prénoms des joueurs ayant deviné juste ou faux sont affichés. Les autres réponses au questionnaire ne sont jamais révélées.
-- Un pronostic est juste si le joueur a choisi la personne tirée au sort.
-- Score par question : 1 000 points pour une bonne réponse, 0 sinon.
+- Pour les questions texte/photo, une réponse et son auteur sont tirés au sort. La réponse est affichée aux joueurs; l'auteur reste caché jusqu'à la révélation.
+- Pour les questions oui/non, aucun participant n'est tiré au sort : les joueurs sélectionnent toutes les personnes qui ont répondu « oui ».
+- Après la révélation de l'administrateur, l'auteur tiré au sort (texte/photo) ou la liste des personnes ayant répondu « oui » (oui/non) s'affiche, avec les pronostics exacts, incorrects ou en attente.
+- Un pronostic oui/non est exact uniquement si la sélection correspond exactement à toutes les personnes ayant répondu « oui ». Pour les questions texte/photo, il faut choisir l'auteur tiré au sort.
+- Score par question : 1 000 points pour un pronostic exact, 0 sinon. Le classement provisoire est mis à jour à chaque révélation; le classement final s'affiche à la fin de la partie.
 - Jusqu'à 20 questions par partie.
 
 ## Limites / conseils
@@ -43,12 +43,12 @@ Le maître du jeu ouvre l'URL, entre le mot de passe admin et crée la partie. I
 - Cette version est un MVP convivial, pas une plateforme de quiz à haute sécurité.
 - Le maître du jeu participe en rejoignant la partie comme participant dans un deuxième onglet ou sur son téléphone.
 - Les joueurs doivent terminer leur questionnaire avant le lancement.
-- Les questions sans réponse positive (oui, texte ou photo) ne sont pas proposées.
+- Les questions sans réponse positive (au moins un « oui », une réponse texte ou une photo) ne sont pas proposées.
 - Les photos JPG, PNG et WebP sont compressées dans le navigateur (700 Ko maximum) et stockées dans la base SQLite.
 - Changer le type de réponse d'une question efface les réponses déjà reçues pour cette question; les participants doivent les enregistrer de nouveau.
 - Modifier le texte d'une question efface aussi les réponses déjà reçues à cette question.
 - Les sessions peuvent être perdues lors d'un redémarrage du service : les données de partie restent sur le disque, mais les utilisateurs peuvent devoir se reconnecter. Pour une soirée, déployez et testez avant l'arrivée des invités.
-- L'administrateur contrôle le déroulement depuis son espace. Le classement est mis à jour à chaque révélation.
+- L'administrateur contrôle le déroulement depuis son espace et peut afficher le classement final après la dernière question.
 
 ## Développement local
 

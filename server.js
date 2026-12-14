@@ -47,8 +47,8 @@ if(!experienceColumns.includes("answer")) db.exec("ALTER TABLE experiences ADD C
 const questionColumns = db.prepare("PRAGMA table_info(questions)").all().map(column=>column.name);
 if(!questionColumns.includes("target_id")) db.exec("ALTER TABLE questions ADD COLUMN target_id TEXT");
 const legacyQuestions = db.prepare(`SELECT q.id,q.prompt_id,p.answer_type FROM questions q
- JOIN prompts p ON p.id=q.prompt_id WHERE q.target_id IS NULL`).all();
-const legacyTargets = db.prepare("SELECT player_id FROM experiences WHERE prompt_id=? AND (?='yes_no' OR yes=1)");
+ JOIN prompts p ON p.id=q.prompt_id WHERE q.target_id IS NULL AND p.answer_type!='yes_no'`).all();
+const legacyTargets = db.prepare("SELECT player_id FROM experiences WHERE prompt_id=? AND yes=1");
 const assignLegacyTarget = db.prepare("UPDATE questions SET target_id=? WHERE id=?");
 for(const question of legacyQuestions){
  const targets=legacyTargets.all(question.prompt_id,question.answer_type);
@@ -83,7 +83,7 @@ function roomState(code){
  const players=db.prepare("SELECT id,name,is_admin FROM players WHERE room_code=? ORDER BY joined_at").all(code);
  const prompts=db.prepare("SELECT * FROM prompts WHERE room_code=? ORDER BY rowid").all(code);
  const me= null;
- const questions=db.prepare(`SELECT q.id,q.position,q.revealed,q.unlocked,p.text AS prompt
+ const questions=db.prepare(`SELECT q.id,q.position,q.revealed,q.unlocked,p.text AS prompt,p.answer_type
  FROM questions q JOIN prompts p ON p.id=q.prompt_id WHERE q.room_code=? ORDER BY q.position`).all(code);
  return {room,players,prompts,questions};
 }
@@ -133,22 +133,27 @@ app.get("/api/state/:code",(req,res)=>{
  let lastReveal=null;
  if(lastQ && own) lastReveal={questionId:lastQ.id,prompt:lastQ.prompt};
  if(active && (own||isAdmin)){
-   questionDetails={id:active.id,position:active.position,prompt:active.prompt,
+   questionDetails={id:active.id,position:active.position,prompt:active.prompt,answerType:active.answer_type,
      submitted:own?!!db.prepare("SELECT 1 FROM guesses WHERE player_id=? AND question_id=? LIMIT 1").get(own.id,active.id):false,
      options:state.players.map(p=>({id:p.id,name:p.name})),total:state.questions.length};
  }
  let scores=[];
- if(own && revealed.length){
+ if((own||isAdmin) && revealed.length){
    scores=db.prepare("SELECT p.id,p.name FROM players p WHERE p.room_code=?").all(c);
    scores.forEach(s=>s.score=0);
    for(const q of revealed){
-     const targetId=db.prepare("SELECT target_id FROM questions WHERE id=?").get(q.id).target_id;
+     const question=db.prepare("SELECT q.target_id,q.prompt_id,p.answer_type FROM questions q JOIN prompts p ON p.id=q.prompt_id WHERE q.id=?").get(q.id);
+     const yesIds=question.answer_type==="yes_no"
+       ? db.prepare("SELECT player_id FROM experiences WHERE prompt_id=? AND yes=1").all(question.prompt_id).map(x=>x.player_id).sort()
+       : null;
      for(const s of scores){
-       const picks=db.prepare("SELECT target_id FROM guesses WHERE player_id=? AND question_id=?").all(s.id,q.id).map(x=>x.target_id);
-       if(targetId&&picks.includes(targetId)) s.score+=1000;
+       const picks=db.prepare("SELECT target_id FROM guesses WHERE player_id=? AND question_id=?").all(s.id,q.id).map(x=>x.target_id).sort();
+       if(yesIds){
+         if(picks.length===yesIds.length&&picks.every((playerId,index)=>playerId===yesIds[index])) s.score+=1000;
+       }else if(question.target_id&&picks.includes(question.target_id)) s.score+=1000;
      }
    }
-   scores.sort((a,b)=>b.score-a.score);
+   scores.sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name));
  }
  res.json({room:state.room,players:state.players,prompts:state.prompts.map(p=>({id:p.id,text:p.text,source:p.source,answer_type:p.answer_type})),
  questions:state.questions,player:own?{id:own.id,name:own.name,isAdmin:!!own.is_admin}:null,isAdmin,
@@ -238,15 +243,16 @@ app.post("/api/start",(req,res)=>{
  const players=db.prepare("SELECT id FROM players WHERE room_code=?").all(c);
  if(players.length<2) return res.status(400).json({error:"Il faut au moins deux participants."});
  // Each selected prompt needs at least one usable answer and a complete questionnaire.
- const candidates=db.prepare(`SELECT p.id FROM prompts p
+ const candidates=db.prepare(`SELECT p.id,p.answer_type FROM prompts p
  WHERE p.room_code=? AND (SELECT COUNT(*) FROM experiences e WHERE e.prompt_id=p.id AND e.player_id IN (SELECT id FROM players WHERE room_code=?))=?
  AND EXISTS(SELECT 1 FROM experiences e WHERE e.prompt_id=p.id AND e.yes=1)`).all(c,c,players.length);
  if(!candidates.length) return res.status(400).json({error:"Aucune expérience exploitable. Chaque joueur doit terminer son questionnaire."});
  const selected=candidates.sort(()=>Math.random()-.5).slice(0,Math.min(20,candidates.length));
- const drawTargets=db.prepare(`SELECT e.player_id FROM experiences e JOIN prompts p ON p.id=e.prompt_id
-   WHERE e.prompt_id=? AND (p.answer_type='yes_no' OR e.yes=1)`);
+ const drawTargets=db.prepare(`SELECT e.player_id FROM experiences e
+   WHERE e.prompt_id=? AND e.yes=1`);
  const ins=db.prepare("INSERT INTO questions(id,room_code,prompt_id,position,unlocked,target_id) VALUES(?,?,?,?,?,?)");
  const prepared=selected.map(prompt=>{
+   if(prompt.answer_type==="yes_no") return {prompt,target:null};
    const targets=drawTargets.all(prompt.id);
    if(!targets.length) return null;
    return {prompt,target:targets[Math.floor(Math.random()*targets.length)].player_id};
@@ -259,11 +265,12 @@ app.post("/api/start",(req,res)=>{
 app.post("/api/guess",(req,res)=>{
  const p=playerFor(req); if(!p) return res.status(401).json({error:"Rejoins la partie."});
  const {questionId,targets}=req.body||{};
- const q=db.prepare("SELECT q.*,r.status FROM questions q JOIN rooms r ON r.code=q.room_code WHERE q.id=? AND q.room_code=?").get(questionId,p.room_code);
+ const q=db.prepare("SELECT q.*,r.status,p.answer_type FROM questions q JOIN rooms r ON r.code=q.room_code JOIN prompts p ON p.id=q.prompt_id WHERE q.id=? AND q.room_code=?").get(questionId,p.room_code);
  if(!q||q.status!=="playing"||q.revealed) return res.status(409).json({error:"Cette question n'est plus ouverte."});
  const selected=[...new Set(Array.isArray(targets)?targets:[])];
  const valid=db.prepare("SELECT id FROM players WHERE room_code=? AND id=?");
- if(selected.length!==1) return res.status(400).json({error:"Sélectionne une seule personne."});
+ if(q.answer_type==="yes_no" ? selected.length<1 : selected.length!==1)
+   return res.status(400).json({error:q.answer_type==="yes_no"?"Sélectionne au moins une personne.":"Sélectionne une seule personne."});
  if(selected.some(x=>!valid.get(p.room_code,x))) return res.status(400).json({error:"Sélection invalide."});
  db.prepare("DELETE FROM guesses WHERE player_id=? AND question_id=?").run(p.id,q.id);
  const ins=db.prepare("INSERT INTO guesses(player_id,question_id,target_id) VALUES(?,?,?)");
@@ -282,12 +289,16 @@ app.get("/api/drawn-answer/:code/:qid",(req,res)=>{
  const c=req.params.code.toUpperCase(),qid=req.params.qid;
  const player=playerFor(req),isAdmin=!!req.session.isAdmin&&req.session.adminRoom===c;
  if(!isAdmin&&(!player||player.room_code!==c)) return res.status(401).json({error:"Accès à la partie requis."});
+ const question=db.prepare(`SELECT p.answer_type FROM questions q JOIN prompts p ON p.id=q.prompt_id
+   JOIN rooms r ON r.code=q.room_code WHERE q.id=? AND q.room_code=? AND q.unlocked=1 AND q.revealed=0 AND r.status='playing'`).get(qid,c);
+ if(!question) return res.status(404).json({error:"Réponse indisponible."});
+ if(question.answer_type==="yes_no") return res.json({answerType:question.answer_type});
  const drawn=db.prepare(`SELECT p.answer_type,e.answer,e.yes FROM questions q
    JOIN rooms r ON r.code=q.room_code JOIN prompts p ON p.id=q.prompt_id
    JOIN experiences e ON e.prompt_id=q.prompt_id AND e.player_id=q.target_id
    WHERE q.id=? AND q.room_code=? AND q.unlocked=1 AND q.revealed=0 AND r.status='playing'`).get(qid,c);
  if(!drawn) return res.status(404).json({error:"Réponse tirée au sort indisponible."});
- res.json({answerType:drawn.answer_type,answer:drawn.answer_type==="yes_no"?(drawn.yes?"yes":"no"):drawn.answer});
+ res.json({answerType:drawn.answer_type,answer:drawn.answer});
 });
 app.post("/api/next",(req,res)=>{
  const c=(req.body.code||"").toUpperCase();
@@ -305,6 +316,21 @@ app.get("/api/reveal-data/:code/:qid",(req,res)=>{
  if(!isAdmin&&(!player||player.room_code!==c)) return res.status(401).json({error:"Accès à la partie requis."});
  const q=db.prepare("SELECT q.*,p.text,p.answer_type FROM questions q JOIN prompts p ON p.id=q.prompt_id WHERE q.id=? AND q.room_code=? AND q.revealed=1").get(qid,c);
  if(!q) return res.status(404).json({error:"Résultat indisponible."});
+ if(q.answer_type==="yes_no"){
+   const yesPlayers=db.prepare(`SELECT p.id,p.name FROM experiences e
+     JOIN players p ON p.id=e.player_id WHERE e.prompt_id=? AND e.yes=1 AND p.room_code=? ORDER BY p.name`).all(q.prompt_id,c);
+   const yesIds=yesPlayers.map(person=>person.id).sort();
+   const players=db.prepare("SELECT id,name FROM players WHERE room_code=? ORDER BY name").all(c);
+   const outcomes={correct:[],incorrect:[],pending:[]};
+   const getPicks=db.prepare("SELECT target_id FROM guesses WHERE player_id=? AND question_id=?");
+   for(const person of players){
+     const picks=getPicks.all(person.id,qid).map(row=>row.target_id).sort();
+     if(!picks.length){outcomes.pending.push(person.name);continue;}
+     if(picks.length===yesIds.length&&picks.every((playerId,index)=>playerId===yesIds[index])) outcomes.correct.push(person.name);
+     else outcomes.incorrect.push(person.name);
+   }
+   return res.json({question:q.text,answerType:q.answer_type,yesPlayers:yesPlayers.map(person=>person.name),outcomes});
+ }
  const target=db.prepare("SELECT id,name FROM players WHERE id=? AND room_code=?").get(q.target_id,c);
  if(!target) return res.status(409).json({error:"La personne tirée au sort est indisponible."});
  const players=db.prepare("SELECT id,name FROM players WHERE room_code=? ORDER BY name").all(c);
@@ -315,7 +341,7 @@ app.get("/api/reveal-data/:code/:qid",(req,res)=>{
    if(!guess){outcomes.pending.push(person.name);continue;}
    outcomes[guess.target_id===target.id?"correct":"incorrect"].push(person.name);
  }
- res.json({question:q.text,target:target.name,outcomes});
+ res.json({question:q.text,answerType:q.answer_type,target:target.name,outcomes});
 });
 app.get("/health",(req,res)=>res.json({ok:true}));
 app.listen(PORT,()=>console.log("Kahoot server listening on "+PORT));
